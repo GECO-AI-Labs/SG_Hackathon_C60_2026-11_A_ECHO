@@ -30,6 +30,8 @@ export function Masthead({ name, pending, dateline }: { name: string; pending: n
           <span className="font-serif text-4xl leading-none font-semibold tracking-tight">ECHO</span>
           <span className="hidden font-serif text-sm italic text-muted-foreground md:inline">Every content hits objectives</span>
         </Link>
+        <details className="min-w-0 max-w-full pb-2">
+          <summary className="cursor-pointer text-sm">Menu · {NAV.find((n) => n.href === path || (n.href !== "/" && path.startsWith(n.href)))?.label}</summary>
         <nav className="-mb-px flex gap-1 overflow-x-auto">
           {NAV.map((n) => {
             const active = n.href === "/" ? path === "/" : path.startsWith(n.href);
@@ -50,6 +52,7 @@ export function Masthead({ name, pending, dateline }: { name: string; pending: n
             );
           })}
         </nav>
+        </details>
       </div>
       <div className="h-[3px] bg-rule" />
     </header>

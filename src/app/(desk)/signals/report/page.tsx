@@ -1,3 +1,4 @@
+import { Panel, PanelGroup } from "@/components/echo/panel";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/supabase/server";
@@ -81,8 +82,10 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
         </p>
       </header>
 
+      <PanelGroup page="signals-report">
+
+      <Panel key="page-wide-totals" stage="Stage 01" title="Page-wide totals">
       <section>
-        <h2 className="kicker">Page-wide totals</h2>
         <dl className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
           {(["impressions", "clicks", "new_followers", "page_views"] as const).map((k) => {
             const b = before?.covered ? before[k] : null;
@@ -102,7 +105,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           {now.covered ? "" : `Page data covers ${now.days} days of this period. `}LinkedIn gives these for the whole page, so post filters do not apply to them.
         </p>
       </section>
+      </Panel>
 
+      <Panel key="objective-results" stage="Stage 02" title="Objective results">
       <section className="grid gap-8 sm:grid-cols-[1fr_1.6fr] print:break-inside-avoid">
         <div>
           <h2 className="kicker">Did posts hit their goal?</h2>
@@ -126,17 +131,23 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           </tbody>
         </table>
       </section>
+      </Panel>
 
+      <Panel key="post-performance" stage="Stage 03" title="Post performance">
       <section className="grid gap-8 sm:grid-cols-2 print:break-inside-avoid">
         <PostList title="Furthest above their goal" rows={best} />
         <PostList title="Furthest below their goal" rows={weakest} />
       </section>
+      </Panel>
 
+      <Panel key="formats-and-topics" stage="Stage 04" title="Formats and topics">
       <section className="grid gap-8 sm:grid-cols-2 print:break-inside-avoid">
         <GroupTable title="By format" rows={formats} />
         <GroupTable title="By topic" rows={topics} />
       </section>
+      </Panel>
 
+      <Panel key="reach-and-clicks" stage="Stage 05" title="Reach and clicks">
       <section className="print:break-inside-avoid">
         <h2 className="kicker">Reach, few clicks · {reachNoClicks.length} posts</h2>
         <p className="mt-1 text-xs text-muted-foreground">Seen at least as often as the typical post ({medImpr.toLocaleString()} impressions) but clicked less ({pct(medCtr)} CTR).</p>
@@ -147,7 +158,9 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           {!reachNoClicks.length && <li className="text-xs text-muted-foreground">None in this view.</li>}
         </ul>
       </section>
+      </Panel>
 
+      <Panel key="approved-insights" stage="Stage 06" title="Approved insights">
       <section className="print:break-inside-avoid">
         <h2 className="kicker">Insights approved at Gate 4 · latest {insights?.length ?? 0}</h2>
         <div className="mt-3 space-y-4">
@@ -166,14 +179,17 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
           {!insights?.length && <p className="text-xs text-muted-foreground">No approved insights yet. Ask ECHO on Signals and approve one on the Desk.</p>}
         </div>
       </section>
+      </Panel>
 
+      <Panel key="reading-guide" stage="Stage 07" title="How to read this">
       <footer className="space-y-1 border-t border-border pt-4 text-xs text-muted-foreground print:break-inside-avoid">
-        <p className="kicker">How to read this</p>
         <p>{DATA_RULES.minImpressionsWhy} {view.length - comp.length} posts in this period were left out for that reason.</p>
         <p>{DATA_RULES.audienceCaveat}</p>
         <p>CTR = {METRICS.ctr.def} Engagement rate = {METRICS.engagement_rate.def} Groups with fewer than {DATA_RULES.lowSampleMin} posts are marked low and should not drive decisions.</p>
         <p>Every number here is computed by plain code from LinkedIn exports. Insights were drafted by AI and approved by a person; they describe patterns, not causes.</p>
       </footer>
+      </Panel>
+      </PanelGroup>
     </article>
   );
 }

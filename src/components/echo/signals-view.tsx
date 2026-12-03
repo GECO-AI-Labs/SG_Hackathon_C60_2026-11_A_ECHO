@@ -1,5 +1,6 @@
 "use client";
 
+import { Panel, PanelGroup } from "./panel";
 import NumberFlow from "@number-flow/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
@@ -15,6 +16,7 @@ import {
   type DailyMetric, type DailyRow, type Filters, type PostRow,
 } from "@/lib/echo/stats";
 import { cn } from "@/lib/utils";
+import { Improvements, type Improvement } from "./improvements";
 import { SignalFilters } from "./signal-filters";
 import { SignalScatter } from "./signal-scatter";
 import { PostDrawer, SignalTable } from "./signal-table";
@@ -45,6 +47,7 @@ export function SignalsView(props: {
   posts: PostRow[];
   audience: { total: number; employees: number; seniority: { value: string; n: number }[]; fn: { value: string; n: number }[] };
 }) {
+  const [lastAnswer, setLastAnswer] = useState<{ query: string; asked: string; answer: Answer } | null>(null);
   const [filters, setFilters] = useState(props.initialFilters);
   const [trendMetric, setTrendMetric] = useState<"impressions" | "clicks" | "new_followers">("impressions");
   const [compare, setCompare] = useState<CompareKey>("median_impressions");
@@ -90,11 +93,35 @@ export function SignalsView(props: {
   const selectedPost = useMemo(() => props.posts.find((p) => p.post_id === selected) ?? null, [props.posts, selected]);
   const scope = [cur.label, ...describePostFilters(filters)].join(" · ");
 
+  const query = filtersToQuery(filters);
+  const currentAnswer = lastAnswer?.query === query ? lastAnswer : null;
+  const strongest = [...groups].sort((a, b) => Number(a.lowSample) - Number(b.lowSample) || b[compare] - a[compare])[0];
+  const missed = results.total - results.met;
+  const inferred = results.byObjective.reduce((sum, row) => sum + row.posts - row.confirmed, 0);
+  const improvements: Improvement[] = [
+    [kpiNow.covered ? 40 : 99, "Page reporting coverage", kpiNow.covered
+      ? `The page recorded ${kpiNow.clicks.toLocaleString()} clicks and ${kpiNow.impressions.toLocaleString()} impressions in ${cur.label}. Use the clicks trend to locate periods worth reviewing.`
+      : `Page metrics cover ${kpiNow.days} days in ${cur.label}. Import the missing days before comparing period totals.`],
+    [results.total ? (missed ? 85 : 45) : 98, "Objective benchmarks", results.total
+      ? `${results.met} of ${results.total} judged posts met their benchmark. Review ${missed ? "the misses" : "these examples"} against the metric for each objective.`
+      : "No posts in this view have a judged objective. Check goal assignments and widen the period to find comparable posts."],
+    [inferred ? 90 : 55, "Post eligibility", inferred
+      ? `${inferred} judged posts still have inferred goals. Confirm them at Gate 1 before using the hit rate to choose a brief.`
+      : `${comparable.length} of ${inView.length} visible posts qualify for comparison. ${comparable.length ? "Use this subset when inspecting individual results." : "Widen the filters to find posts above the impression floor."}`],
+    [strongest?.lowSample ? 82 : 65, `${groupBy === "topic" ? "Topic" : "Format"} comparison`, strongest
+      ? `${strongest.label} shows ${COMPARE[compare].fmt(strongest[compare])} for ${COMPARE[compare].label.toLowerCase()} across ${strongest.posts} posts. ${strongest.lowSample ? "Collect more posts before using this small group to guide a brief." : "Inspect those posts for a specific angle to test in the next brief."}`
+      : `No ${groupBy} group has comparable results. Clear a post filter before selecting a group to develop.`],
+    [props.reportPeriods.length < 2 ? 78 : 35, "Reporting snapshots", `${props.reportPeriods.length} reporting snapshots are available. ${props.reportPeriods.length < 2 ? "Upload another dated export to measure post-level change." : "Check the post table for changes since the previous snapshot."}`],
+    [30, "Audience evidence", props.audience.total
+      ? `The page lists ${props.audience.employees} employees among ${props.audience.total} followers. Collect post-specific audience evidence before attributing clicks to external readers.`
+      : "Follower demographics are missing. Obtain a page audience export before describing the readership."],
+  ];
+
   return (
-    <div className="space-y-14">
+    <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-6">
         <div>
-          <p className="kicker">Stage 03 · how it performs</p>
+          <p className="kicker">Page performance</p>
           <h1 className="mt-2 text-4xl font-medium">Signals</h1>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground">
             Upskill Today page. Post stats from {DATA_RULES.statsFrom.slice(0, 4)}, page-wide stats from {pageFrom ? rangeLabel(pageFrom, pageFrom) : "–"}, both up to{" "}
@@ -108,16 +135,16 @@ export function SignalsView(props: {
         <UploadReport />
       </header>
 
-      {/* Sticky on the wrapper: a sticky element only travels inside its parent. */}
-      <div className="sticky top-0 z-30 -mt-6 !mb-8">
-        <SignalFilters
-          value={filters} onChange={setFilters} formats={options.formats} topics={options.topics}
-          cur={cur} cmp={cmp} anchor={props.anchor} posts={inView.length} comparable={comparable.length}
-        />
-      </div>
+      <PanelGroup page="signals">
+        <Panel key="filters" stage="Stage 01" title="Filters" className="sticky top-0 z-30">
+          <SignalFilters
+            value={filters} onChange={setFilters} formats={options.formats} topics={options.topics}
+            cur={cur} cmp={cmp} anchor={props.anchor} posts={inView.length} comparable={comparable.length}
+          />
+        </Panel>
 
       {/* KPI row: page-wide totals for the period, against the comparison period */}
-      <section>
+      <Panel key="page-totals" stage="Stage 02.1" title="Page totals">
         <div className="grid grid-cols-2 lg:grid-cols-4">
           {KPI_LABELS.map(([k, label], i) => {
             const now = kpiNow[k];
@@ -144,10 +171,10 @@ export function SignalsView(props: {
         <p className="mt-1 text-xs text-muted-foreground">
           Page-wide totals{kpiNow.covered ? ` for ${cur.label}` : `: page data covers ${kpiNow.days} of the days in ${cur.label}`}. LinkedIn reports these for the whole page, so format, topic and goal filters do not apply here.
         </p>
-      </section>
+      </Panel>
 
       {/* Trend */}
-      <section>
+      <Panel key="performance-trend" stage="Stage 02.2" title="Performance trend">
         <SectionHead kicker="Trend · page-wide" title={`${filters.grain === "day" ? "Day" : filters.grain === "week" ? "Week" : "Month"} by ${filters.grain}`}>
           <Segmented value={trendMetric} onChange={setTrendMetric} options={{ impressions: "Impressions", clicks: "Clicks", new_followers: "New followers" }} />
         </SectionHead>
@@ -196,78 +223,86 @@ export function SignalsView(props: {
         <p className="mt-2 text-xs text-muted-foreground">
           {METRICS[trendMetric].def} {filters.grain === "week" ? "Weeks run Monday to Sunday." : ""} {cmp && "Dashed line: the comparison period, lined up bucket by bucket."} Gaps mean no data, not zero.
         </p>
-      </section>
+      </Panel>
 
       {/* Results against objectives */}
-      <ObjectiveResults results={results} />
-      <HitRateTrend posts={inView} perPost={results.perPost} grain={filters.grain} from={cur.from} to={cur.to} />
+      {results.total > 0 && <Panel key="objective-performance" stage="Stage 03.1" title="Objective performance">
+        <ObjectiveResults results={results} />
+        <HitRateTrend posts={inView} perPost={results.perPost} grain={filters.grain} from={cur.from} to={cur.to} />
+      </Panel>}
 
       {/* Format / topic comparison */}
-      <section className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr]">
-        <div>
-          <SectionHead kicker="Compare" title={groupBy === "format" ? "Which formats work" : "Which topics work"}>
-            <div className="flex flex-wrap items-center gap-6">
-              <Segmented value={groupBy} onChange={setGroupBy} options={{ format: "By format", topic: "By topic" }} />
-              <Segmented value={compare} onChange={setCompare} options={{ median_impressions: "Impressions", median_ctr: "CTR", median_er: "Engagement" }} />
-            </div>
-          </SectionHead>
-          {groups.length ? (
-            <ChartContainer config={{ v: { label: COMPARE[compare].label, color: "var(--chart-2)" } }} className="mt-4 w-full" style={{ height: Math.max(120, groups.length * 30 + 24) }}>
-              <BarChart data={groups} layout="vertical" margin={{ left: 8, right: 56 }}>
-                <CartesianGrid horizontal={false} stroke="var(--chart-grid)" />
-                <XAxis type="number" hide />
-                <YAxis type="category" dataKey="label" width={140} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
-                <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent formatter={(v, _n, item) => `${COMPARE[compare].fmt(Number(v))} · ${item.payload.posts} posts${item.payload.lowSample ? " (low sample)" : ""}`} hideIndicator />} />
-                <Bar dataKey={compare} radius={[0, 3, 3, 0]} barSize={16}>
-                  {groups.map((f) => (
-                    <Cell key={f.format} fill="var(--chart-2)" fillOpacity={f.lowSample ? 0.35 : 1} />
-                  ))}
-                  <LabelList dataKey={compare} position="right" className="num fill-foreground" fontSize={11} formatter={(v: unknown) => COMPARE[compare].fmt(Number(v))} />
-                </Bar>
-              </BarChart>
-            </ChartContainer>
-          ) : (
-            <Empty />
-          )}
-          <p className="mt-2 text-xs text-muted-foreground">
-            Medians over comparable posts in view. Faded bars have fewer than {DATA_RULES.lowSampleMin} posts: too few to trust.
-          </p>
-        </div>
+      <Panel key="compare-formats-and-topics" stage="Stage 03.2" title="Compare formats and topics">
+        <section className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr]">
+          <div>
+            <SectionHead kicker="Compare" title={groupBy === "format" ? "Which formats work" : "Which topics work"}>
+              <div className="flex flex-wrap items-center gap-6">
+                <Segmented value={groupBy} onChange={setGroupBy} options={{ format: "By format", topic: "By topic" }} />
+                <Segmented value={compare} onChange={setCompare} options={{ median_impressions: "Impressions", median_ctr: "CTR", median_er: "Engagement" }} />
+              </div>
+            </SectionHead>
+            {groups.length ? (
+              <ChartContainer config={{ v: { label: COMPARE[compare].label, color: "var(--chart-2)" } }} className="mt-4 w-full" style={{ height: Math.max(120, groups.length * 30 + 24) }}>
+                <BarChart data={groups} layout="vertical" margin={{ left: 8, right: 56 }}>
+                  <CartesianGrid horizontal={false} stroke="var(--chart-grid)" />
+                  <XAxis type="number" hide />
+                  <YAxis type="category" dataKey="label" width={140} tickLine={false} axisLine={false} tick={{ fontSize: 12 }} />
+                  <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent formatter={(v, _n, item) => `${COMPARE[compare].fmt(Number(v))} · ${item.payload.posts} posts${item.payload.lowSample ? " (low sample)" : ""}`} hideIndicator />} />
+                  <Bar dataKey={compare} radius={[0, 3, 3, 0]} barSize={16}>
+                    {groups.map((f) => (
+                      <Cell key={f.format} fill="var(--chart-2)" fillOpacity={f.lowSample ? 0.35 : 1} />
+                    ))}
+                    <LabelList dataKey={compare} position="right" className="num fill-foreground" fontSize={11} formatter={(v: unknown) => COMPARE[compare].fmt(Number(v))} />
+                  </Bar>
+                </BarChart>
+              </ChartContainer>
+            ) : (
+              <Empty />
+            )}
+            <p className="mt-2 text-xs text-muted-foreground">
+              Medians over comparable posts in view. Faded bars have fewer than {DATA_RULES.lowSampleMin} posts: too few to trust.
+            </p>
+          </div>
 
-        <aside className="space-y-6 border-t border-border pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
-          <p className="kicker">Read before you conclude</p>
-          <Rule n="1" title={`${DATA_RULES.minImpressions}-impression floor`}>{DATA_RULES.minImpressionsWhy}</Rule>
-          <Rule n="2" title="Who is engaging?">
-            {DATA_RULES.audienceCaveat} {props.audience.employees} of {props.audience.total.toLocaleString()} followers are listed as employees.
-          </Rule>
-          <Rule n="3" title="Comments are near zero">So engagement is a weak signal here. Judge awareness by impressions, conversion by clicks.</Rule>
-          <details className="text-xs text-muted-foreground">
-            <summary className="kicker cursor-pointer">Metric definitions</summary>
-            <dl className="mt-3 space-y-2">
-              {Object.values(METRICS).map((m) => (
-                <div key={m.label}>
-                  <dt className="font-medium text-foreground">{m.label}</dt>
-                  <dd>{m.def}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
-        </aside>
-      </section>
+          <aside className="space-y-6 border-t border-border pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+            <p className="kicker">Read before you conclude</p>
+            <Rule n="1" title={`${DATA_RULES.minImpressions}-impression floor`}>{DATA_RULES.minImpressionsWhy}</Rule>
+            <Rule n="2" title="Who is engaging?">
+              {DATA_RULES.audienceCaveat} {props.audience.employees} of {props.audience.total.toLocaleString()} followers are listed as employees.
+            </Rule>
+            <Rule n="3" title="Comments are near zero">So engagement is a weak signal here. Judge awareness by impressions, conversion by clicks.</Rule>
+            <details className="text-xs text-muted-foreground">
+              <summary className="kicker cursor-pointer">Metric definitions</summary>
+              <dl className="mt-3 space-y-2">
+                {Object.values(METRICS).map((m) => (
+                  <div key={m.label}>
+                    <dt className="font-medium text-foreground">{m.label}</dt>
+                    <dd>{m.def}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          </aside>
+        </section>
+
+      </Panel>
 
       {/* Reach vs clicks, engagement vs clicks (brief §8E) */}
-      <SignalScatter posts={inView} allPosts={props.posts} onSelect={setSelected} />
+      <Panel key="reach-and-clicks" stage="Stage 03.3" title="Reach and clicks">
+        <SignalScatter posts={inView} allPosts={props.posts} onSelect={setSelected} />
+
+      </Panel>
 
       {/* Every post in view */}
-      <SignalTable
-        posts={inView} allPosts={props.posts} perPost={results.perPost} previous={props.previous}
-        showSinceLast={props.reportPeriods.length > 1} range={cur} onSelect={setSelected}
-      />
+      <Panel key="post-table" stage="Stage 03.4" title="Post table">
+        <SignalTable
+          posts={inView} allPosts={props.posts} perPost={results.perPost} previous={props.previous}
+          showSinceLast={props.reportPeriods.length > 1} range={cur} onSelect={setSelected}
+        />
 
-      <section className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr]">
-        <AskEcho query={filtersToQuery(filters)} scope={scope} />
-        <div>
-          <p className="kicker">Who follows the page</p>
+      </Panel>
+
+      <Panel key="who-follows-the-page" stage="Stage 03.5" title="Who follows the page" initiallyOpen={false}>
           <p className="mt-1 text-xs text-muted-foreground">Page-wide only. LinkedIn does not say who saw or engaged with a given post.</p>
           <div className="mt-4 grid grid-cols-2 gap-6 text-xs">
             {[["Seniority", props.audience.seniority], ["Function", props.audience.fn]].map(([label, rows]) => (
@@ -284,9 +319,16 @@ export function SignalsView(props: {
               </div>
             ))}
           </div>
-        </div>
-      </section>
+      </Panel>
 
+      <Panel key="stage-04" stage="Stage 04" title="What next · Ask ECHO">
+        <AskEcho key={query} query={query} scope={scope} result={currentAnswer}
+          onAnswer={(asked, answer) => setLastAnswer({ query, asked, answer })} />
+      </Panel>
+      <Improvements key="stage-05" items={[...improvements, [currentAnswer ? 75 : 60, "Stage 04 follow-up", currentAnswer
+        ? `For “${currentAnswer.asked}”, ECHO suggests: ${currentAnswer.answer.recommendation}`
+        : "Stage 04 has no answer for this view yet. Ask about a result in this view and review the evidence before saving an insight."]]} />
+      </PanelGroup>
       <PostDrawer post={selectedPost} allPosts={props.posts} perPost={results.perPost} onClose={() => setSelected(null)} />
     </div>
   );
@@ -336,21 +378,21 @@ function Rule({ n, title, children }: { n: string; title: string; children: Reac
 
 type Answer = Awaited<ReturnType<typeof askAction>>;
 
-function AskEcho({ query, scope }: { query: string; scope: string }) {
+function AskEcho({ query, scope, result, onAnswer }: {
+  query: string; scope: string; result: { asked: string; answer: Answer } | null;
+  onAnswer: (question: string, answer: Answer) => void;
+}) {
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [asked, setAsked] = useState("");
-  const [askedScope, setAskedScope] = useState("");
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const asked = result?.asked ?? "";
+  const answer = result?.answer;
   const [pending, start] = useTransition();
   const [saving, startSave] = useTransition();
 
   const ask = (question: string) =>
     start(async () => {
       try {
-        setAsked(question);
-        setAnswer(await askAction(question, query));
-        setAskedScope(scope);
+        onAnswer(question, await askAction(question, query));
       } catch (e) {
         toast.error((e as Error).message);
       }
@@ -367,57 +409,55 @@ function AskEcho({ query, scope }: { query: string; scope: string }) {
     });
 
   return (
-    <div>
-      <p className="kicker">Stage 04 · what next</p>
-      <h2 className="mt-1 text-2xl font-medium">Ask ECHO</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Ask about the numbers above. ECHO answers from the aggregates only and keeps what it saw apart from why it might be.</p>
-      <p className="mt-2 text-xs"><span className="kicker mr-2">Answers from</span>{scope}</p>
-      <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) ask(q); }} className="mt-4 flex gap-2">
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Which posts get clicks rather than just reactions?" className="h-10 bg-card" />
-        <Button type="submit" disabled={pending || !q.trim()} className="h-10">Ask</Button>
-      </form>
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {["What topics should we develop next?", "Which topics reach people but get no clicks?"].map((s) => (
-          <button key={s} onClick={() => { setQ(s); ask(s); }} disabled={pending} className="underline-offset-4 hover:text-foreground hover:underline">{s}</button>
-        ))}
-        <button onClick={review} disabled={pending} className="underline-offset-4 hover:text-foreground hover:underline">Review this view for Gate 4 →</button>
-        {pending && <span className="kicker animate-pulse">Thinking… about 20 seconds</span>}
-      </div>
-
-      {answer && !pending && (
-        <div className="mt-6 rounded-sm border border-border bg-card px-5 py-5">
-          <p className="kicker">“{asked}” · {askedScope}</p>
-          <p className="mt-2 font-serif text-[1.15rem] leading-relaxed">{answer.answer}</p>
-          {answer.evidence?.length > 0 && (
-            <ul className="mt-3 space-y-0.5">{answer.evidence.map((e, i) => <li key={i} className="num text-[0.75rem] text-muted-foreground">— {e}</li>)}</ul>
-          )}
-          <div className="mt-4 grid gap-4 border-t border-dashed border-border pt-4 text-sm md:grid-cols-2">
-            <div>
-              <p className="kicker text-foreground">Observed</p>
-              <p className="mt-1">{answer.observed_trend}</p>
-            </div>
-            <div>
-              <p className="kicker">Possible explanation · not proven</p>
-              <p className="mt-1 text-foreground/75 italic">{answer.possible_explanation}</p>
-            </div>
-          </div>
-          <p className="mt-4 text-sm"><span className="kicker mr-2">Try next</span>{answer.recommendation}</p>
-          <p className="mt-2 text-xs text-muted-foreground">Caveat: {answer.caveat}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={saving}
-              onClick={() => startSave(async () => { await saveAnswerAsInsight(asked, answer, askedScope); toast.success("Saved to the Desk for Gate 4"); router.refresh(); })}
-            >
-              Save as insight (Gate 4)
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => router.push(`/write?brief=${encodeURIComponent(answer.recommendation)}`)}>
-              Write a post from this
-            </Button>
-          </div>
+    <>
+        <p className="mt-1 text-sm text-muted-foreground">Ask about the numbers in this view. ECHO answers from the aggregates only and keeps what it saw apart from why it might be.</p>
+        <p className="mt-2 text-xs"><span className="kicker mr-2">Answers from</span>{scope}</p>
+        <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) ask(q); }} className="mt-4 flex gap-2">
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Which posts get clicks rather than just reactions?" className="h-10 bg-card" />
+          <Button type="submit" disabled={pending || !q.trim()} className="h-10">Ask</Button>
+        </form>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {["What topics should we develop next?", "Which topics reach people but get no clicks?"].map((s) => (
+            <button key={s} onClick={() => { setQ(s); ask(s); }} disabled={pending} className="underline-offset-4 hover:text-foreground hover:underline">{s}</button>
+          ))}
+          <button onClick={review} disabled={pending} className="underline-offset-4 hover:text-foreground hover:underline">Review this view for Gate 4 →</button>
+          {pending && <span className="kicker animate-pulse">Thinking… about 20 seconds</span>}
         </div>
-      )}
-    </div>
+
+        {answer && !pending && (
+          <div className="mt-6 rounded-sm border border-border bg-card px-5 py-5">
+            <p className="kicker">“{asked}” · {scope}</p>
+            <p className="mt-2 font-serif text-[1.15rem] leading-relaxed">{answer.answer}</p>
+            {answer.evidence?.length > 0 && (
+              <ul className="mt-3 space-y-0.5">{answer.evidence.map((e, i) => <li key={i} className="num text-[0.75rem] text-muted-foreground">— {e}</li>)}</ul>
+            )}
+            <div className="mt-4 grid gap-4 border-t border-dashed border-border pt-4 text-sm md:grid-cols-2">
+              <div>
+                <p className="kicker text-foreground">Observed</p>
+                <p className="mt-1">{answer.observed_trend}</p>
+              </div>
+              <div>
+                <p className="kicker">Possible explanation · not proven</p>
+                <p className="mt-1 text-foreground/75 italic">{answer.possible_explanation}</p>
+              </div>
+            </div>
+            <p className="mt-4 text-sm"><span className="kicker mr-2">Try next</span>{answer.recommendation}</p>
+            <p className="mt-2 text-xs text-muted-foreground">Caveat: {answer.caveat}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={saving}
+                onClick={() => startSave(async () => { await saveAnswerAsInsight(asked, answer, scope); toast.success("Saved to the Desk for Gate 4"); router.refresh(); })}
+              >
+                Save as insight (Gate 4)
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => router.push(`/write?brief=${encodeURIComponent(answer.recommendation)}`)}>
+                Write a post from this
+              </Button>
+            </div>
+          </div>
+        )}
+    </>
   );
 }
 
@@ -568,7 +608,7 @@ function HitRateTrend({ posts, perPost, grain, from, to }: { posts: PostRow[]; p
 
   if (data.length < 2) return null;
   return (
-    <section className="-mt-6">
+    <section className="mt-6">
       <p className="kicker">Goal hit rate by {g}</p>
       <ChartContainer config={{ rate: { label: "Met their goal", color: "var(--chart-2)" } } satisfies ChartConfig} className="mt-3 h-40 w-full">
         <BarChart data={data} margin={{ left: 0, right: 8, top: 4 }}>

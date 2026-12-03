@@ -1,8 +1,9 @@
 "use client";
 
+import { Panel, PanelGroup } from "./panel";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { decide, decideMany, refineAction, setDraftImageAction } from "@/app/actions";
 import type { RecentRow } from "@/app/(desk)/page";
@@ -38,8 +39,17 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
   items: QueueItem[]; recent: RecentRow[]; initialId?: string; batchTypes: string[]; topics: string[];
   classificationProgress: { decided: number; unedited: number };
 }) {
+  const queue = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<number>(0);
-  const visible = useMemo(() => items.filter((i) => !filter || i.gate === filter), [items, filter]);
+  const [search, setSearch] = useState("");
+  const terms = useMemo(() => search.trim().toLowerCase().split(/\s+/).filter(Boolean), [search]);
+  const searchIndex = useMemo(() => items.map(item => ({
+    item,
+    text: [item.title, item.material?.body, item.material?.kind, item.draft, item.brief, item.payload.topic,
+      item.payload.tags, item.payload.objective, item.parent?.title].flat().filter(Boolean).join(" ").toLowerCase(),
+  })), [items]);
+  const matches = useMemo(() => searchIndex.filter(row => terms.every(term => row.text.includes(term))).map(row => row.item), [terms, searchIndex]);
+  const visible = useMemo(() => matches.filter(item => !filter || item.gate === filter), [matches, filter]);
   const [selectedId, setSelectedId] = useState<string | undefined>(initialId ?? visible[0]?.id);
   const selected = visible.find((i) => i.id === selectedId) ?? visible[0];
 
@@ -47,6 +57,7 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest("input, textarea, [role=combobox], [contenteditable]")) return;
+      if (queue.current?.closest("[data-open=false]")) return;
       const idx = visible.findIndex((i) => i.id === selected?.id);
       const go = (id: string) => {
         setSelectedId(id);
@@ -60,89 +71,100 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
   }, [visible, selected]);
 
   const counts = useMemo(() => {
-    const c: Record<number, number> = { 0: items.length };
-    items.forEach((i) => (c[i.gate] = (c[i.gate] ?? 0) + 1));
+    const c: Record<number, number> = { 0: matches.length };
+    matches.forEach((i) => (c[i.gate] = (c[i.gate] ?? 0) + 1));
     return c;
-  }, [items]);
+  }, [matches]);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[22rem_1fr]">
+    <PanelGroup page="desk" className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:has-[>[data-panel=review-editor]:first-child]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:has-[[data-open=false]]:grid-cols-1">
       {/* The queue scrolls on its own, so a long queue never stretches the page. */}
-      <aside className="lg:sticky lg:top-6 lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start">
-        <div className="flex items-baseline justify-between">
-          <h1 className="text-3xl font-medium">The Desk</h1>
-          <span className="kicker">j / k to move</span>
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {items.length ? `${items.length} item${items.length > 1 ? "s" : ""} waiting for your decision.` : "Nothing waiting. Brief a post or ask for insights."}
-        </p>
+      <Panel key="review-queue" stage="Stage 01" title="Review queue">
+        <aside ref={queue} className="lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start">
+          <div className="flex items-baseline justify-between">
+            <h1 className="text-3xl font-medium">The Desk</h1>
+            <span className="kicker">j / k to move</span>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {items.length ? `${items.length} item${items.length > 1 ? "s" : ""} waiting for your decision.` : "Nothing waiting. Brief a post or ask for insights."}
+          </p>
 
-        <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key}
-              onClick={() => setFilter(f.key)}
-              className={cn(
-                "num border-b-2 pb-1 text-[0.72rem] transition-colors",
-                filter === f.key ? "border-pencil text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {f.label} <span className={cn(counts[f.key] ? "text-pencil" : "opacity-50")}>{counts[f.key] ?? 0}</span>
-            </button>
-          ))}
-        </div>
+          <label htmlFor="queue-search" className="mt-4 block text-sm font-medium">Search pending items</label>
+          <Input id="queue-search" type="search" className="mt-1" placeholder="Title, article text, or topic"
+            value={search} onChange={event => setSearch(event.target.value)} />
+          {terms.length > 0 && <p role="status" className="mt-1 text-xs text-muted-foreground">
+            {visible.length} matching {visible.length === 1 ? "item" : "items"} in {filter ? `Gate ${filter}` : "all gates"}.
+          </p>}
 
-        {!batchTypes.includes("classification") && items.some((i) => i.item_type === "classification") && (
-          <LadderHint {...classificationProgress} />
-        )}
-        {batchTypes.map((t) => {
-          const ids = items.filter((i) => i.item_type === t).map((i) => i.id);
-          return ids.length > 1 ? <BatchApprove key={t} itemType={t} ids={ids} /> : null;
-        })}
-
-        <ol className="mt-5 max-h-[60dvh] divide-y divide-border overflow-y-auto overscroll-contain border-y border-border lg:max-h-none lg:min-h-0 lg:flex-1">
-          {visible.map((i) => (
-            <li key={i.id} data-item={i.id}>
+          <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1">
+            {FILTERS.map((f) => (
               <button
-                onClick={() => setSelectedId(i.id)}
+                key={f.key}
+                onClick={() => setFilter(f.key)}
                 className={cn(
-                  "group relative block w-full py-3 pr-2 pl-4 text-left transition-colors",
-                  selected?.id === i.id ? "bg-card" : "hover:bg-card/60",
+                  "num border-b-2 pb-1 text-[0.72rem] transition-colors",
+                  filter === f.key ? "border-pencil text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className={cn("absolute top-3 bottom-3 left-0 w-[3px]", selected?.id === i.id ? "bg-pencil" : "bg-transparent")} />
-                <span className="kicker">
-                  Gate {i.gate} · {GATES[i.gate].name}
-                  {i.parent_id && i.item_type === "post_draft" && " · new angle"}
-                </span>
-                <span className="mt-1 line-clamp-2 block font-serif text-[1.05rem] leading-snug">{i.title}</span>
-                <span className="mt-1 block text-xs text-muted-foreground" suppressHydrationWarning>{timeAgo(i.created_at)}</span>
+                {f.label} <span className={cn(counts[f.key] ? "text-pencil" : "opacity-50")}>{counts[f.key] ?? 0}</span>
               </button>
-            </li>
-          ))}
-        </ol>
-
-        {recent.length > 0 && visible.length < 6 && (
-          <div className="mt-8">
-            <p className="kicker">Recently decided</p>
-            <ul className="mt-2 space-y-1.5 text-xs">
-              {recent.map((r) => (
-                <li key={r.id} className="flex items-baseline gap-2">
-                  <StatusMark status={r.status} />
-                  <span className="line-clamp-1 flex-1 text-muted-foreground">{r.title}</span>
-                  <span className="num shrink-0 text-[0.65rem] text-muted-foreground">{r.profiles?.display_name ?? (r.source === "synthetic" ? "seed" : "")}</span>
-                </li>
-              ))}
-            </ul>
-            <Link href="/ledger" className="kicker mt-3 inline-block underline-offset-4 hover:underline">
-              Full audit trail →
-            </Link>
+            ))}
           </div>
-        )}
-      </aside>
 
-      <section className="min-w-0">{selected ? <ReviewCard key={selected.id} item={selected} topics={topics} /> : <EmptyDesk />}</section>
-    </div>
+          {!batchTypes.includes("classification") && visible.some((i) => i.item_type === "classification") && (
+            <LadderHint {...classificationProgress} />
+          )}
+          {batchTypes.map((t) => {
+            const ids = visible.filter((i) => i.item_type === t).map((i) => i.id);
+            return ids.length > 1 ? <BatchApprove key={t} itemType={t} ids={ids} /> : null;
+          })}
+
+          <ol className="mt-5 max-h-[60dvh] divide-y divide-border overflow-y-auto overscroll-contain border-y border-border lg:max-h-none lg:min-h-0 lg:flex-1">
+            {visible.map((i) => (
+              <li key={i.id} data-item={i.id}>
+                <button
+                  onClick={() => setSelectedId(i.id)}
+                  className={cn(
+                    "group relative block w-full py-3 pr-2 pl-4 text-left transition-colors",
+                    selected?.id === i.id ? "bg-card" : "hover:bg-card/60",
+                  )}
+                >
+                  <span className={cn("absolute top-3 bottom-3 left-0 w-[3px]", selected?.id === i.id ? "bg-pencil" : "bg-transparent")} />
+                  <span className="kicker">
+                    Gate {i.gate} · {GATES[i.gate].name}
+                    {i.parent_id && i.item_type === "post_draft" && " · new angle"}
+                  </span>
+                  <span className="mt-1 line-clamp-2 block font-serif text-[1.05rem] leading-snug">{i.title}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground" suppressHydrationWarning>{timeAgo(i.created_at)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+
+          {!terms.length && recent.length > 0 && visible.length < 6 && (
+            <div className="mt-8">
+              <p className="kicker">Recently decided</p>
+              <ul className="mt-2 space-y-1.5 text-xs">
+                {recent.map((r) => (
+                  <li key={r.id} className="flex items-baseline gap-2">
+                    <StatusMark status={r.status} />
+                    <span className="line-clamp-1 flex-1 text-muted-foreground">{r.title}</span>
+                    <span className="num shrink-0 text-[0.65rem] text-muted-foreground">{r.profiles?.display_name ?? (r.source === "synthetic" ? "seed" : "")}</span>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/ledger" className="kicker mt-3 inline-block underline-offset-4 hover:underline">
+                Full audit trail →
+              </Link>
+            </div>
+          )}
+        </aside>
+      </Panel>
+
+      <Panel key="review-editor" stage="Stage 02" title="Review editor">
+        <section className="min-w-0">{selected ? <ReviewCard key={selected.id} item={selected} topics={topics} /> : items.length ? <p className="text-sm text-muted-foreground">No pending items match this view. Change the search or gate filter.</p> : <EmptyDesk />}</section>
+      </Panel>
+    </PanelGroup>
   );
 }
 
@@ -204,9 +226,12 @@ function ReviewCard({ item, topics }: { item: QueueItem; topics: string[] }) {
       }
     });
 
+  const editor = useRef<HTMLElement>(null);
+
   // a / e / r shortcuts while viewing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (editor.current?.closest("[data-open=false]")) return;
       if (mode !== "view" || pending || (e.target as HTMLElement)?.closest("input, textarea, [role=combobox]")) return;
       if (e.key === "a") run({ kind: "approve", versionIndex: version }, "Approved");
       if (e.key === "e") startEdit();
@@ -220,7 +245,7 @@ function ReviewCard({ item, topics }: { item: QueueItem; topics: string[] }) {
   const checks = isPost ? runChecks(mode === "edit" ? final : baseText) : [];
 
   return (
-    <article>
+    <article ref={editor}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="kicker text-foreground">
@@ -585,7 +610,7 @@ function BatchApprove({ itemType, ids }: { itemType: string; ids: string[] }) {
   return (
     <div className="mt-4 rounded-sm border border-approve/40 bg-approve-soft px-3 py-2.5 text-xs">
       <p>
-        <span className="font-medium">Level 1 earned</span> for {itemType}. Approve all {ids.length} in one go.
+        <span className="font-medium">Level 1 earned</span> for {itemType}. Approve the {ids.length} matching items in this view.
       </p>
       <Button
         size="sm"

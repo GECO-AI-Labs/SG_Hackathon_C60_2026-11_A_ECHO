@@ -1,5 +1,6 @@
 "use client";
 
+import { Panel, PanelGroup } from "./panel";
 import NumberFlow from "@number-flow/react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -43,18 +44,19 @@ export function LedgerView({ types, rules, proof, trend, events }: { types: Type
           What ECHO learned from your decisions, how much you trust it per task, and who decided what, when. ECHO learns through its instructions, not by retraining a model: every rule below is visible and you can switch it off.
         </p>
       </header>
+      <PanelGroup page="ledger">
 
       {/* Proof of learning */}
-      <section>
-        <p className="kicker">Proof it improves</p>
+      <Panel key="learning-proof" stage="Stage 01" title="Learning proof">
+
         <h2 className="mt-1 text-2xl font-medium">Does learning make drafts need less fixing?</h2>
         {proof?.by_check ? <ProofView proof={proof} /> : (
           <p className="mt-4 text-sm text-muted-foreground">Not run yet. Run <code className="num">npm run proof</code>.</p>
         )}
-      </section>
+      </Panel>
 
       {/* Rules */}
-      <section>
+      <Panel key="house-rules" stage="Stage 02" title="House rules">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="kicker">House rules · learned from your edits</p>
@@ -98,10 +100,10 @@ export function LedgerView({ types, rules, proof, trend, events }: { types: Type
             </li>
           ))}
         </ol>
-      </section>
+      </Panel>
 
       {/* Trust panel + autonomy */}
-      <section>
+      <Panel key="trust-and-autonomy" stage="Stage 03" title="Trust and autonomy">
         <div>
           <p className="kicker">Trust panel · autonomy ladder</p>
           <h2 className="text-2xl font-medium">How much ECHO may do on its own</h2>
@@ -149,12 +151,12 @@ export function LedgerView({ types, rules, proof, trend, events }: { types: Type
             </ChartContainer>
           </div>
         )}
-      </section>
+      </Panel>
 
       {/* Audit trail */}
-      <section>
+      <Panel key="audit-trail" stage="Stage 04" title="Audit trail">
         <div>
-          <p className="kicker">Audit trail</p>
+
           <h2 className="text-2xl font-medium">Who did what, and when</h2>
         </div>
         <ol className="mt-2 divide-y divide-border text-sm">
@@ -169,7 +171,8 @@ export function LedgerView({ types, rules, proof, trend, events }: { types: Type
             </li>
           ))}
         </ol>
-      </section>
+      </Panel>
+      </PanelGroup>
     </div>
   );
 }

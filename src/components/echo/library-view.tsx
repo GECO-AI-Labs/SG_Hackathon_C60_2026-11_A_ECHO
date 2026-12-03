@@ -1,5 +1,6 @@
 "use client";
 
+import { Panel, PanelGroup } from "./panel";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -86,21 +87,24 @@ export function LibraryView({ summary, documents, topics }: {
         </div>
         <AddMaterial />
       </header>
+      <PanelGroup page="library">
 
-      <dl className="grid grid-cols-2 border-y border-border sm:grid-cols-3 lg:grid-cols-6">
-        {summary.map((s) => (
-          <div key={s.kind} className="border-border py-4 pr-4 [&:not(:last-child)]:border-r sm:pl-4 sm:first:pl-0">
-            <dt className="kicker">{KIND_LABEL[s.kind] ?? s.kind}</dt>
-            <dd className="num mt-1 text-2xl">{s.total}</dd>
-            <dd className="text-[0.7rem] text-muted-foreground">
-              {s.pending > 0 && <span className="text-inferred">{s.pending} awaiting Gate 1 · </span>}
-              {s.synthetic > 0 ? `${s.synthetic} synthetic` : "real"}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <Panel key="material-counts" stage="Stage 01" title="Material counts">
+        <dl className="grid grid-cols-2 border-y border-border sm:grid-cols-3 lg:grid-cols-6">
+          {summary.map((s) => (
+            <div key={s.kind} className="border-border py-4 pr-4 [&:not(:last-child)]:border-r sm:pl-4 sm:first:pl-0">
+              <dt className="kicker">{KIND_LABEL[s.kind] ?? s.kind}</dt>
+              <dd className="num mt-1 text-2xl">{s.total}</dd>
+              <dd className="text-[0.7rem] text-muted-foreground">
+                {s.pending > 0 && <span className="text-inferred">{s.pending} awaiting Gate 1 · </span>}
+                {s.synthetic > 0 ? `${s.synthetic} synthetic` : "real"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
 
-      <section>
+      <Panel key="library-search" stage="Stage 02" title="Library search">
         <form onSubmit={(e) => { e.preventDefault(); search(); }} className="flex gap-2">
           <Input
             value={q}
@@ -165,11 +169,10 @@ export function LibraryView({ summary, documents, topics }: {
           </ol>
         )}
         {sorted && <p className="mt-2 text-xs text-muted-foreground">Very short posts (mostly hashtags) are skipped. Recent posts and curated documents get a small boost.</p>}
-      </section>
+      </Panel>
 
       {documents.length > 0 && (
-        <section>
-          <p className="kicker">Reference documents</p>
+        <Panel key="reference-documents" stage="Stage 03" title="Reference documents">
           <ul className="mt-3 divide-y divide-border border-y border-border">
             {documents.map((d) => (
               <li key={d.id}>
@@ -182,9 +185,10 @@ export function LibraryView({ summary, documents, topics }: {
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
 
+      </PanelGroup>
       <ItemPanel id={openId} onClose={() => setOpenId(null)} />
     </div>
   );

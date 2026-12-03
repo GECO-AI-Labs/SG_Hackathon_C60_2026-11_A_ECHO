@@ -1,3 +1,4 @@
+import { Panel } from "@/components/echo/panel";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/supabase/server";
 import { WriteForm } from "@/components/echo/write-form";
@@ -57,43 +58,45 @@ export default async function WritePage({ searchParams }: { searchParams: Promis
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
-      <section>
+    <div className="space-y-6">
+      <header>
         <p className="kicker">Gate 2 starts here</p>
         <h1 className="mt-2 text-4xl font-medium">Brief a post</h1>
         <p className="mt-2 max-w-xl text-sm text-muted-foreground">
           Say what the post is about. ECHO searches {library ?? 0} approved library items, applies {rules ?? 0} house rules learned from your edits, and writes two
           versions with numbered sources. The drafts land on your Desk.
         </p>
-        <WriteForm
+      </header>
+      <WriteForm
+          library={library} rules={rules} readyCount={approved?.length ?? 0}
+          syncIssues={log.filter((entry) => entry.stale || entry.status === "failed").length}
           recommendations={(recs ?? []).map((r) => ({ id: r.id, title: r.title, text: r.final ?? r.draft ?? "", objective: r.payload?.objective }))}
           initialRec={rec}
           initialBrief={brief}
           source={source ? { id: source.id, title: source.title, kind: source.kind, excerpt: source.body.slice(0, 280) } : null}
-        />
-      </section>
-      <aside className="space-y-6 text-sm lg:border-l lg:border-border lg:pl-6">
-        <div>
-          <p className="kicker">How a draft is built</p>
+      >
+        <Panel key="draft-guide" stage="Stage 02" title="How a draft is built" initiallyOpen={false}>
           <ol className="mt-3 space-y-3 text-muted-foreground">
             <li><span className="num mr-2 text-pencil">1</span>Your brief is turned into a search and matched against the library.</li>
             <li><span className="num mr-2 text-pencil">2</span>The best matches, the brand voice, active house rules and 3 of your past edits go into the prompt.</li>
             <li><span className="num mr-2 text-pencil">3</span>The model writes two angles and must cite a source for every claim.</li>
             <li><span className="num mr-2 text-pencil">4</span>You approve, edit or reject on the Desk. That decision teaches the next draft.</li>
           </ol>
-        </div>
-        <div className="border-t border-border pt-4 text-xs text-muted-foreground">
-          ECHO never publishes to the Upskill Today page. After approval, copy the post and publish it there yourself.
-        </div>
-        <DemoPublish
-          configured={!!process.env.MAKE_PUBLISH_WEBHOOK_URL}
-          log={log}
-          ready={(approved ?? []).map((a) => ({
-            id: a.id, title: a.title, text: a.final ?? a.draft ?? "", decided_at: a.decided_at,
-            image_url: a.image_path ? urls.get(a.image_path) ?? null : null, sent: latestByItem.get(a.id) ?? null,
-          }))}
-        />
-      </aside>
+        </Panel>
+        <Panel key="demo" stage="Stage 03" title="Demo publishing" initiallyOpen={false}>
+          <div className="border-t border-border pt-4 text-xs text-muted-foreground">
+            ECHO never publishes to the Upskill Today page. After approval, copy the post and publish it there yourself.
+          </div>
+          <DemoPublish
+            configured={!!process.env.MAKE_PUBLISH_WEBHOOK_URL}
+            log={log}
+            ready={(approved ?? []).map((a) => ({
+              id: a.id, title: a.title, text: a.final ?? a.draft ?? "", decided_at: a.decided_at,
+              image_url: a.image_path ? urls.get(a.image_path) ?? null : null, sent: latestByItem.get(a.id) ?? null,
+            }))}
+          />
+        </Panel>
+      </WriteForm>
     </div>
   );
 }

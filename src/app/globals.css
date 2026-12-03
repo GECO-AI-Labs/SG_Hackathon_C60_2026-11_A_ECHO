@@ -215,3 +215,17 @@
     background-size: 3px 3px;
   }
 }
+/* Pair adjacent expanded stages in either saved order. Keep separated stages in place. */
+@media screen and (min-width: 64rem) {
+  .panel-grid:has(> [data-stage="Stage 04"][data-open="true"] + [data-stage="Stage 05"][data-open="true"]),
+  .panel-grid:has(> [data-stage="Stage 05"][data-open="true"] + [data-stage="Stage 04"][data-open="true"]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > [data-panel] {
+      grid-column: 1 / -1;
+    }
+    > :is([data-stage="Stage 04"], [data-stage="Stage 05"]) {
+      grid-column: auto;
+    }
+  }
+}
