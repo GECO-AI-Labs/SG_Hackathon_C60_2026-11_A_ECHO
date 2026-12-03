@@ -8,7 +8,7 @@ Hackathon project · Cohort 60 · Track 3 "Prototype the Future" · Team A (Cont
 
 ---
 
-## The five screens
+## The five dashboard screens
 
 | Screen | What you do there | Gate |
 |---|---|---|
