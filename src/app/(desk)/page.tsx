@@ -25,7 +25,7 @@ export default async function DeskPage({ searchParams }: { searchParams: Promise
   const { supabase } = await requireUser();
   const { item } = await searchParams;
 
-  const [pending, { data: recent }, { data: autonomy }, { data: topics }, { data: cls }] = await Promise.all([
+  const [pending, { data: recent }, { data: topics }] = await Promise.all([
     loadPending(supabase),
     supabase
       .from("review_items")
@@ -34,9 +34,7 @@ export default async function DeskPage({ searchParams }: { searchParams: Promise
       .eq("held_out", false)
       .order("decided_at", { ascending: false })
       .limit(8),
-    supabase.from("autonomy").select("item_type, level"),
     supabase.from("settings").select("value").eq("key", "topics").maybeSingle(),
-    supabase.from("trust_stats").select("decided, approved_unedited").eq("item_type", "classification").maybeSingle(),
   ]);
 
   // Post images live in a private bucket: sign 1-hour preview links for the drafts that have one.
@@ -50,9 +48,7 @@ export default async function DeskPage({ searchParams }: { searchParams: Promise
       items={items}
       recent={(recent ?? []) as unknown as RecentRow[]}
       initialId={item}
-      batchTypes={(autonomy ?? []).filter((a) => a.level >= 1 && a.item_type !== "post_draft").map((a) => a.item_type)}
       topics={((topics?.value?.topics ?? []) as { label: string }[]).map((t) => t.label)}
-      classificationProgress={{ decided: Number(cls?.decided ?? 0), unedited: Number(cls?.approved_unedited ?? 0) }}
     />
   );
 }

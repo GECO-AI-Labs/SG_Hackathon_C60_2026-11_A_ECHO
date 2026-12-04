@@ -5,13 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { decide, decideMany, refineAction, setDraftImageAction } from "@/app/actions";
+import { decide, refineAction, setDraftImageAction } from "@/app/actions";
 import type { RecentRow } from "@/app/(desk)/page";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AUTONOMY, GATES, METRICS, OBJECTIVES, OBJECTIVE_KEYS, REJECT_REASONS, type Gate, type Objective, type RejectReason } from "@/lib/domain";
+import { GATES, METRICS, OBJECTIVES, OBJECTIVE_KEYS, REJECT_REASONS, type Gate, type Objective, type RejectReason } from "@/lib/domain";
 import { runChecks } from "@/lib/echo/checks";
 import { cn } from "@/lib/utils";
 import { Footnoted, ProofMarks } from "./text-marks";
@@ -35,23 +35,30 @@ type Citation = { n: number; material_id: string; title: string; kind: string; s
 
 const FILTERS = [{ key: 0, label: "All" }, ...([1, 2, 3, 4] as Gate[]).map((g) => ({ key: g, label: `G${g} ${GATES[g].name}` }))];
 
-export function DeskQueue({ items, recent, initialId, batchTypes, topics, classificationProgress }: {
-  items: QueueItem[]; recent: RecentRow[]; initialId?: string; batchTypes: string[]; topics: string[];
-  classificationProgress: { decided: number; unedited: number };
+export function DeskQueue({ items, recent, initialId, topics }: {
+  items: QueueItem[]; recent: RecentRow[]; initialId?: string; topics: string[];
 }) {
   const queue = useRef<HTMLElement>(null);
   const [filter, setFilter] = useState<number>(0);
   const [search, setSearch] = useState("");
+  const [historical, setHistorical] = useState(false);
   const terms = useMemo(() => search.trim().toLowerCase().split(/\s+/).filter(Boolean), [search]);
   const searchIndex = useMemo(() => items.map(item => ({
     item,
     text: [item.title, item.material?.body, item.material?.kind, item.draft, item.brief, item.payload.topic,
       item.payload.tags, item.payload.objective, item.parent?.title].flat().filter(Boolean).join(" ").toLowerCase(),
   })), [items]);
-  const matches = useMemo(() => searchIndex.filter(row => terms.every(term => row.text.includes(term))).map(row => row.item), [terms, searchIndex]);
+  const matches = useMemo(() => searchIndex.filter(row => (!historical || (row.item.item_type === "classification" && (row.item.material?.kind === "linkedin_post" || row.item.context.kind === "linkedin_post"))) && terms.every(term => row.text.includes(term))).map(row => row.item), [terms, searchIndex, historical]);
   const visible = useMemo(() => matches.filter(item => !filter || item.gate === filter), [matches, filter]);
   const [selectedId, setSelectedId] = useState<string | undefined>(initialId ?? visible[0]?.id);
   const selected = visible.find((i) => i.id === selectedId) ?? visible[0];
+
+  const filtered = historical || filter !== 0 || terms.length > 0;
+  function clearFilters() {
+    setSearch("");
+    setFilter(0);
+    setHistorical(false);
+  }
 
   // j / k move through the queue (fast review is a brief requirement).
   useEffect(() => {
@@ -82,7 +89,7 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
       <Panel key="review-queue" stage="Stage 01" title="Review queue">
         <aside ref={queue} className="lg:flex lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start">
           <div className="flex items-baseline justify-between">
-            <h1 className="text-3xl font-medium">The Desk</h1>
+            <h1 className="text-3xl font-medium">Review desk</h1>
             <span className="kicker">j / k to move</span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -92,18 +99,21 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
           <label htmlFor="queue-search" className="mt-4 block text-sm font-medium">Search pending items</label>
           <Input id="queue-search" type="search" className="mt-1" placeholder="Title, article text, or topic"
             value={search} onChange={event => setSearch(event.target.value)} />
-          {terms.length > 0 && <p role="status" className="mt-1 text-xs text-muted-foreground">
-            {visible.length} matching {visible.length === 1 ? "item" : "items"} in {filter ? `Gate ${filter}` : "all gates"}.
+          {filtered && <p role="status" className="mt-1 text-xs text-muted-foreground">
+            {visible.length} matching {visible.length === 1 ? "item" : "items"} in {filter ? `Gate ${filter}` : "all gates"}.{" "}
+            <button type="button" onClick={clearFilters} className="font-medium text-foreground underline underline-offset-2">Clear filters</button>
           </p>}
 
-          <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1">
+          <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={historical} onChange={e => setHistorical(e.target.checked)} />Imported LinkedIn posts only</label>
+          <div className="mt-4 flex flex-wrap gap-1.5">
             {FILTERS.map((f) => (
               <button
                 key={f.key}
+                aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
                 className={cn(
-                  "num border-b-2 pb-1 text-[0.72rem] transition-colors",
-                  filter === f.key ? "border-pencil text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                  "num rounded-md border px-2 py-1 text-xs transition-colors",
+                  filter === f.key ? "border-pencil bg-pencil-soft text-foreground" : "border-border text-muted-foreground hover:text-foreground",
                 )}
               >
                 {f.label} <span className={cn(counts[f.key] ? "text-pencil" : "opacity-50")}>{counts[f.key] ?? 0}</span>
@@ -111,22 +121,22 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
             ))}
           </div>
 
-          {!batchTypes.includes("classification") && visible.some((i) => i.item_type === "classification") && (
-            <LadderHint {...classificationProgress} />
-          )}
-          {batchTypes.map((t) => {
-            const ids = visible.filter((i) => i.item_type === t).map((i) => i.id);
-            return ids.length > 1 ? <BatchApprove key={t} itemType={t} ids={ids} /> : null;
-          })}
+          <BulkApprove items={visible} filtered={filtered} />
 
           <ol className="mt-5 max-h-[60dvh] divide-y divide-border overflow-y-auto overscroll-contain border-y border-border lg:max-h-none lg:min-h-0 lg:flex-1">
             {visible.map((i) => (
               <li key={i.id} data-item={i.id}>
                 <button
-                  onClick={() => setSelectedId(i.id)}
+                  aria-current={selected?.id === i.id ? "true" : undefined}
+                  onClick={() => {
+                    setSelectedId(i.id);
+                    if (window.matchMedia("(max-width: 63.99rem)").matches && document.querySelector('[data-panel="review-editor"][data-open="true"]')) {
+                      document.getElementById("desk-editor")?.focus();
+                    }
+                  }}
                   className={cn(
                     "group relative block w-full py-3 pr-2 pl-4 text-left transition-colors",
-                    selected?.id === i.id ? "bg-card" : "hover:bg-card/60",
+                    selected?.id === i.id ? "bg-muted" : "hover:bg-muted/50",
                   )}
                 >
                   <span className={cn("absolute top-3 bottom-3 left-0 w-[3px]", selected?.id === i.id ? "bg-pencil" : "bg-transparent")} />
@@ -141,7 +151,7 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
             ))}
           </ol>
 
-          {!terms.length && recent.length > 0 && visible.length < 6 && (
+          {!historical && !terms.length && recent.length > 0 && visible.length < 6 && (
             <div className="mt-8">
               <p className="kicker">Recently decided</p>
               <ul className="mt-2 space-y-1.5 text-xs">
@@ -162,7 +172,7 @@ export function DeskQueue({ items, recent, initialId, batchTypes, topics, classi
       </Panel>
 
       <Panel key="review-editor" stage="Stage 02" title="Review editor">
-        <section className="min-w-0">{selected ? <ReviewCard key={selected.id} item={selected} topics={topics} /> : items.length ? <p className="text-sm text-muted-foreground">No pending items match this view. Change the search or gate filter.</p> : <EmptyDesk />}</section>
+        <section id="desk-editor" aria-label="Selected entry" tabIndex={-1} className="min-w-0 scroll-mt-4">{selected ? <ReviewCard key={selected.id} item={selected} topics={topics} /> : items.length ? <div className="rounded-md border border-dashed border-border p-6 text-center"><p className="font-medium">No matching entries</p><Button variant="outline" className="mt-3" onClick={clearFilters}>Show all pending entries</Button></div> : <EmptyDesk />}</section>
       </Panel>
     </PanelGroup>
   );
@@ -604,21 +614,36 @@ function ObjectivePicker({ value, onChange }: { value?: Objective; onChange: (o:
   );
 }
 
-function BatchApprove({ itemType, ids }: { itemType: string; ids: string[] }) {
+function BulkApprove({ items, filtered }: { items: QueueItem[]; filtered: boolean }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [progress, setProgress] = useState<string | null>(null);
+  const running = useRef(false);
+  async function approve() {
+    if (running.current || !items.length) return;
+    const drafts = items.filter(item => item.item_type === "post_draft").length;
+    const detail = drafts ? ` This accepts the first version of ${drafts} draft(s) and queues their success metrics for review.` : "";
+    if (!window.confirm(`Approve all ${items.length} entries in this view on the shared database?${detail}`)) return;
+    running.current = true;
+    let done = 0;
+    try {
+      for (const item of items) {
+        setProgress(`Approving ${done + 1} of ${items.length}`);
+        await decide(item.id, { kind: "approve" }, Date.now());
+        done++;
+      }
+      toast.success(`Approved ${done} entries`);
+    } catch (error) {
+      toast.error(`Stopped after ${done} of ${items.length} approvals`, { description: (error as Error).message });
+    } finally {
+      running.current = false;
+      setProgress(null);
+      router.refresh();
+    }
+  }
   return (
-    <div className="mt-4 rounded-sm border border-approve/40 bg-approve-soft px-3 py-2.5 text-xs">
-      <p>
-        <span className="font-medium">Level 1 earned</span> for {itemType}. Approve the {ids.length} matching items in this view.
-      </p>
-      <Button
-        size="sm"
-        className="mt-2"
-        disabled={pending}
-        onClick={() => start(async () => { const n = await decideMany(ids); toast.success(`Approved ${n} items in one go`, { description: "Each one is still logged with your name." }); router.refresh(); })}
-      >
-        Approve {ids.length} {itemType} items
+    <div className="mt-4 border-t border-border pt-3" aria-live="polite">
+      <Button variant="outline" className="w-full" disabled={!!progress || !items.length} onClick={approve}>
+        {progress ?? `Approve all ${filtered ? "matching" : "pending"} (${items.length})`}
       </Button>
     </div>
   );
@@ -655,23 +680,6 @@ function RefineBar({ onRefine, refining }: { onRefine: (s: string) => void; refi
 }
 
 /** Shows how close classification is to earning batch approval (autonomy Level 1). */
-function LadderHint({ decided, unedited }: { decided: number; unedited: number }) {
-  const need = AUTONOMY.level1MinItems;
-  const rate = decided ? unedited / decided : 0;
-  const ok = decided >= need && rate >= AUTONOMY.level1MinUneditedRate;
-  return (
-    <div className="mt-4 text-xs text-muted-foreground">
-      <p>
-        <span className="font-medium text-foreground">Batch approval for classifications:</span>{" "}
-        {ok ? "earned. Switch it on in the Ledger." : `${Math.min(decided, need)}/${need} decided, ${Math.round(rate * 100)}% unedited (needs ${Math.round(AUTONOMY.level1MinUneditedRate * 100)}%).`}
-      </p>
-      <div className="mt-1.5 h-[3px] bg-muted">
-        <div className="h-full bg-approve transition-all" style={{ width: `${Math.min(100, (decided / need) * 100)}%` }} />
-      </div>
-    </div>
-  );
-}
-
 function StatusMark({ status }: { status: string }) {
   const map: Record<string, [string, string]> = { approved: ["✓", "text-approve"], edited: ["✎", "text-inferred"], rejected: ["✗", "text-pencil"] };
   const [sym, cls] = map[status] ?? ["·", ""];

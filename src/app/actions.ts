@@ -169,8 +169,10 @@ export async function decide(itemId: string, decision: Decision, openedAt: numbe
     };
   }
 
-  const { error: upErr } = await supabase.from("review_items").update(patch).eq("id", itemId);
+  const { data: updated, error: upErr } = await supabase.from("review_items").update(patch)
+    .eq("id", itemId).eq("status", "pending").eq("held_out", false).select("id").maybeSingle();
   if (upErr) throw upErr;
+  if (!updated) throw new Error("This entry is no longer pending review.");
   await supabase.from("events").insert({
     actor: user.id,
     action: `review.${patch.status}`,
